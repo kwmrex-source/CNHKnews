@@ -1,0 +1,1425 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>陸港股即時新聞市場情緒儀表板｜中研院論文量化模型</title>
+  <!-- 載入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 Inter 字型作為英數預設，搭配中文系統字體 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '"Noto Sans TC"', '"PingFang TC"', '"Microsoft JhengHei"', '"PingFang SC"', 'sans-serif'],
+          },
+        }
+      }
+    }
+  </script>
+  <style>
+    /* 基礎滾動條與數字等寬優化 */
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.4); border-radius: 9999px; }
+    .custom-scroll::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.7); }
+    /* 關鍵字高亮樣式（遵循陸港股紅漲綠跌慣例） */
+    mark.hl-pos {
+      background-color: rgba(220, 38, 38, 0.14);
+      color: #dc2626;
+      padding: 0 4px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+    .dark mark.hl-pos {
+      background-color: rgba(248, 113, 113, 0.22);
+      color: #fca5a5;
+    }
+    mark.hl-neg {
+      background-color: rgba(5, 150, 105, 0.14);
+      color: #047857;
+      padding: 0 4px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+    .dark mark.hl-neg {
+      background-color: rgba(52, 211, 153, 0.22);
+      color: #6ee7b7;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased transition-colors duration-200 min-h-screen">
+  <!-- 頂部導覽列 -->
+  <header class="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-rose-600 to-amber-500 flex items-center justify-center text-white font-bold shadow-sm">
+          滬港
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight">陸港股即時新聞市場情緒儀表板</h1>
+            <span id="liveBadge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>初始化中
+            </span>
+          </div>
+          <p id="statusLine" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">依據中研院人社中心論文模型計算滾動 60 日標準化情緒分數…</p>
+        </div>
+      </div>
+
+      <!-- 市場切換與工具列 -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <div class="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1" role="tablist" aria-label="市場切換">
+          <button data-market="ALL" class="mkt-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm">陸港綜合</button>
+          <button data-market="CN" class="mkt-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition text-slate-600 dark:text-slate-300 hover:text-slate-900">A股 (上證)</button>
+          <button data-market="HK" class="mkt-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition text-slate-600 dark:text-slate-300 hover:text-slate-900">港股 (恒指)</button>
+        </div>
+        <button id="refreshBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500 transition disabled:opacity-50 cursor-pointer">
+          <svg id="refreshIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          立即更新
+        </button>
+        <button id="themeBtn" class="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer" title="切換深淺色主題" aria-label="切換深淺色主題">
+          <svg id="themeIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 系統訊息提示條（取代 alert） -->
+  <div id="noticeBanner" class="hidden max-w-7xl mx-auto px-4 sm:px-6 mt-4">
+    <div class="rounded-xl border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 px-4 py-2.5 text-xs sm:text-sm text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
+      <span id="noticeText"></span>
+      <button id="noticeClose" class="text-amber-700 dark:text-amber-300 hover:underline text-xs font-medium shrink-0">關閉</button>
+    </div>
+  </div>
+
+  <!-- 主內容區 -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-5">
+
+    <!-- 第一列：核心情緒分數卡片（綜合情緒、純新聞情緒、論文負向預警） -->
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <!-- 卡片 1：綜合市場情緒 -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-slate-600 dark:text-slate-300">綜合市場情緒指數</h2>
+          <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">新聞＋量能＋籌碼</span>
+        </div>
+        <div class="mt-3 flex items-baseline gap-2.5">
+          <span id="scoreAll" class="text-5xl font-bold tabular-nums tracking-tight">--</span>
+          <span id="labelAll" class="text-base font-semibold">--</span>
+        </div>
+        <div class="mt-4">
+          <div class="relative h-2.5 rounded-full bg-gradient-to-r from-emerald-600 via-slate-300 dark:via-slate-600 to-rose-600">
+            <div id="ptrAll" class="absolute -top-1.5 w-1.5 h-5 bg-slate-900 dark:bg-white rounded-full shadow transition-all duration-500" style="left:50%; transform:translateX(-50%);"></div>
+          </div>
+          <div class="flex justify-between text-[11px] text-slate-400 mt-1.5">
+            <span>0 極度恐慌</span>
+            <span>50 中性</span>
+            <span>100 極度樂觀</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 卡片 2：純新聞情緒 -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-slate-600 dark:text-slate-300">即時新聞文字情緒</h2>
+          <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">正向 +1.563 / 負向 -2.728</span>
+        </div>
+        <div class="mt-3 flex items-baseline gap-2.5">
+          <span id="scoreNews" class="text-5xl font-bold tabular-nums tracking-tight">--</span>
+          <span id="labelNews" class="text-base font-semibold">--</span>
+        </div>
+        <div class="mt-4">
+          <div class="relative h-2.5 rounded-full bg-gradient-to-r from-emerald-600 via-slate-300 dark:via-slate-600 to-rose-600">
+            <div id="ptrNews" class="absolute -top-1.5 w-1.5 h-5 bg-slate-900 dark:bg-white rounded-full shadow transition-all duration-500" style="left:50%; transform:translateX(-50%);"></div>
+          </div>
+          <div class="flex justify-between text-[11px] text-slate-400 mt-1.5">
+            <span>偏空報導多</span>
+            <span>多空平衡</span>
+            <span>偏多報導多</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 卡片 3：負向情緒策略預警（依據論文核心發現） -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-slate-600 dark:text-slate-300">論文負向情緒風險燈號</h2>
+          <span id="negZBadge" class="text-xs font-semibold px-2 py-0.5 rounded-full tabular-nums">Z = --</span>
+        </div>
+        <div class="mt-3">
+          <div id="signalTitle" class="text-xl font-bold">--</div>
+          <p id="signalDesc" class="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+            論文實證指出，負向新聞情緒對大盤報酬的預測能力顯著高於正向情緒，納入負向情緒過濾可提升做多策略夏普值。
+          </p>
+        </div>
+        <div class="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+          <span id="idxName" class="text-slate-500 dark:text-slate-400">基準指數</span>
+          <span id="idxQuote" class="font-semibold tabular-nums">--</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 第二列：雙軸互動圖表（綜合情緒 vs 陸港指數） -->
+    <section class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <div>
+          <h2 class="text-base font-bold">綜合情緒 vs. <span id="chartIdxTitle">陸港基準指數</span>（近 60 交易日）</h2>
+          <p id="baseRangeText" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">滾動基準計算中…</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-3.5 h-1 rounded bg-sky-600 dark:bg-sky-400"></span>綜合情緒（左軸 0–100）
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-3.5 h-1 rounded bg-amber-500"></span><span id="legendIdx">上證指數</span>（右軸）
+          </span>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+            <input type="checkbox" id="toggleNegMarks" checked class="rounded border-slate-300 text-rose-600 focus:ring-rose-500">
+            <span>顯示負向極值訊號</span>
+          </label>
+        </div>
+      </div>
+      <!-- 互動式 SVG 圖表容器 -->
+      <div id="dualChartWrap" class="relative w-full select-none touch-pan-y"></div>
+    </section>
+
+    <!-- 第三列：左右雙欄（左側即時新聞流，右側論文模型因子明細與計算說明） -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- 左側 8 欄：即時陸港股財經新聞流 -->
+      <div class="lg:col-span-8 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2">
+            <h2 class="text-base font-bold">陸港股即時財經新聞與詞頻判讀</h2>
+            <span id="newsCountBadge" class="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">0 則</span>
+          </div>
+          <div class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span class="inline-flex items-center gap-1"><mark class="hl-pos">紅底</mark>正向詞</span>
+            <span class="inline-flex items-center gap-1"><mark class="hl-neg">綠底</mark>負向詞</span>
+          </div>
+        </div>
+
+        <!-- 篩選工具列 -->
+        <div class="flex flex-wrap items-center gap-2 mb-4">
+          <div id="moodPills" class="flex flex-wrap gap-1.5">
+            <button data-mood="all" class="mood-pill px-3 py-1.5 rounded-full text-xs font-medium bg-slate-900 text-white dark:bg-sky-600 transition cursor-pointer">全部</button>
+            <button data-mood="pos" class="mood-pill px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer">偏多</button>
+            <button data-mood="neg" class="mood-pill px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer">偏空</button>
+            <button data-mood="neu" class="mood-pill px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer">中性</button>
+          </div>
+          <select id="srcFilter" class="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm text-slate-700 dark:text-slate-200">
+            <option value="all">全部來源</option>
+          </select>
+          <input type="search" id="kwSearch" placeholder="搜尋標題、個股或題材（如：騰訊、AI、降準）…" class="flex-1 min-w-[180px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-sky-500">
+        </div>
+
+        <!-- 新聞列表容器（桌面表格感、手機卡片化） -->
+        <div id="newsList" class="divide-y divide-slate-100 dark:divide-slate-800 max-h-[640px] overflow-y-auto custom-scroll pr-1"></div>
+      </div>
+
+      <!-- 右側 4 欄：論文四因子明細、新聞分佈統計、方法論說明 -->
+      <div class="lg:col-span-4 space-y-5">
+        <!-- 四大因子明細表 -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+          <h2 class="text-base font-bold mb-3">論文模型四因子明細</h2>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm">
+              <thead>
+                <tr class="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                  <th class="text-left py-2 font-medium">因子 (權重)</th>
+                  <th class="text-right py-2 font-medium">目前</th>
+                  <th class="text-right py-2 font-medium">60日均</th>
+                  <th class="text-right py-2 font-medium">Z值</th>
+                </tr>
+              </thead>
+              <tbody id="factorTable" class="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums"></tbody>
+            </table>
+          </div>
+          <div class="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-1">
+            <div class="flex justify-between">
+              <span>目前新聞多 / 空 / 中性</span>
+              <span id="moodDistText" class="font-medium text-slate-700 dark:text-slate-200 tabular-nums">--</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
+              <div id="barPos" class="bg-rose-500 h-full transition-all duration-500" style="width:33%"></div>
+              <div id="barNeu" class="bg-slate-300 dark:bg-slate-600 h-full transition-all duration-500" style="width:34%"></div>
+              <div id="barNeg" class="bg-emerald-500 h-full transition-all duration-500" style="width:33%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 熱門命中關鍵字統計 -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+          <h2 class="text-base font-bold mb-2.5">今日高頻命中情緒詞</h2>
+          <div id="topKeywords" class="flex flex-wrap gap-1.5 text-xs"></div>
+        </div>
+
+        <!-- AI 智慧擴充情緒詞庫與權重面板 -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-sky-200/80 dark:border-sky-800/60 p-5 shadow-sm space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 text-white text-xs font-bold">AI</span>
+              <h2 class="text-base font-bold">AI 詞庫權重擴充</h2>
+            </div>
+            <span id="lexiconCountBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 font-medium tabular-nums">詞庫載入中</span>
+          </div>
+          <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+            透過 Gemini AI 掃描當前陸港股即時標題（或指定題材），自動發掘新興財經詞彙並賦予 <strong>0.5×–3.0×</strong> 衝擊權重，即時重算大盤情緒。
+          </p>
+          <div class="flex gap-2">
+            <input type="text" id="aiTopicInput" placeholder="選填題材（如：AI算力、內房、關稅）…" class="flex-1 min-w-0 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs focus:outline-none focus:ring-2 focus:ring-sky-500">
+            <button id="aiExpandBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-sky-600 to-indigo-600 text-white hover:from-sky-500 hover:to-indigo-500 transition disabled:opacity-50 shrink-0 cursor-pointer">
+              <svg id="aiSpinner" class="hidden w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>
+              <span>AI 擴充權重</span>
+            </button>
+          </div>
+          <div id="aiStatusMsg" class="hidden text-xs rounded-lg px-2.5 py-1.5"></div>
+          <!-- AI 新增與加權詞庫清單 -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+              <span>AI 擴充／自訂加權詞（點擊可微調或移除）</span>
+              <button id="resetLexiconBtn" class="text-slate-400 hover:text-rose-500 transition cursor-pointer">重設預設</button>
+            </div>
+            <div id="aiLexiconList" class="max-h-48 overflow-y-auto custom-scroll space-y-1.5 pr-0.5"></div>
+          </div>
+        </div>
+
+        <!-- 論文方法論說明 -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm text-xs text-slate-600 dark:text-slate-400 leading-relaxed space-y-2">
+          <h2 class="text-sm font-bold text-slate-900 dark:text-slate-100">模型與論文依據</h2>
+          <p>
+            本儀表板改編自中研院人社中心《人文及社會科學集刊》第 33 卷第 3 期論文
+            <a href="https://www.rchss.sinica.edu.tw/files_news/33-03-2021/1.pdf" target="_blank" rel="noopener" class="text-sky-600 dark:text-sky-400 underline hover:text-sky-500">《新聞情緒指標與臺灣加權股價指數之關係》</a>（陳冠臻、林忠億、陳宏銘，2021）。
+          </p>
+          <ul class="list-disc pl-4 space-y-1">
+            <li><strong>文字直接情緒</strong>：沿用論文係數，正向詞頻權重 <code>+1.563</code>、負向詞頻權重 <code>-2.728</code>（反映負向新聞衝擊較大）。</li>
+            <li><strong>市場間接情緒</strong>：以陸港成交額（權重 <code>+0.188</code>）代替週轉率，以兩融／沽空情緒比（權重 <code>+1.353</code>）對應論文券資比因子。</li>
+            <li><strong>標準化與防誤判</strong>：四項因子與滾動 60 個交易日基準計算 Z-score（限制於 ±3），經 Sigmoid 映射為 0–100 分；詞庫支援簡繁體並排除「止跌、無懼利空、跌幅收斂」等否定語境。</li>
+          </ul>
+          <p class="text-[11px] text-slate-400 pt-1">註：本工具僅供量化情緒觀測與學術研究參考，不構成任何投資買賣建議。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+<script>
+/**
+ * ============================================================================
+ * 陸港股即時新聞市場情緒儀表板（依據中研院人社中心論文模型）
+ * 核心架構：
+ * 1. 權重係數：pos (+1.563), neg (-2.728), amt (+0.188), ss (+1.353)
+ * 2. 簡繁雙語財經情緒詞庫 + 否定語境排除
+ * 3. 多來源陸港股即時 RSS 抓取 + Yahoo 指數行情 + 完整 60 日滾動基準備援
+ * 4. 支援「陸港綜合 / A股 (上證) / 港股 (恒指)」三視角切換
+ * ============================================================================
+ */
+
+// 1. 論文核心權重係數
+const WEIGHTS = { pos: 1.563, neg: -2.728, amt: 0.188, ss: 1.353 };
+const ALL_KEYS = ['pos', 'neg', 'amt', 'ss'];
+const NEWS_KEYS = ['pos', 'neg'];
+
+// 2. 陸港股專屬加權情緒詞庫（涵蓋繁體與簡體，依市場衝擊強度給予 1.0–2.4 基礎權重）
+const DEFAULT_POS_LEXICON = {
+  '上漲': 1.0, '上涨': 1.0, '大漲': 1.6, '大涨': 1.6, '飆漲': 1.9, '飙涨': 1.9,
+  '漲停': 2.0, '涨停': 2.0, '反彈': 1.2, '反弹': 1.2, '回升': 1.1, '強勢': 1.3, '强势': 1.3,
+  '利多': 1.3, '利好': 1.3, '看好': 1.1, '樂觀': 1.1, '乐观': 1.1, '買超': 1.3, '买超': 1.3,
+  '加碼': 1.3, '加码': 1.3, '增持': 1.4, '回購': 1.5, '回购': 1.5, '淨流入': 1.5, '净流入': 1.5,
+  '北水掃貨': 1.9, '北水净买': 1.6, '南向資金湧入': 1.8, '南向资金': 1.3,
+  '降準': 2.1, '降准': 2.1, '降息': 2.0, '刺激': 1.5, '寬鬆': 1.5, '宽松': 1.5,
+  '成長': 1.1, '增长': 1.1, '獲利': 1.2, '盈利': 1.2, '突破': 1.4, '新高': 1.6,
+  '創高': 1.6, '创新高': 1.6, '翻紅': 1.2, '翻红': 1.2, '走強': 1.2, '走强': 1.2,
+  '回暖': 1.2, '復甦': 1.3, '复苏': 1.3, '擴張': 1.2, '扩张': 1.2, '亮眼': 1.3,
+  '超預期': 1.7, '超预期': 1.7, '優於預期': 1.6, '优于预期': 1.6, '多頭': 1.4, '多头': 1.4,
+  '放量上攻': 1.8, '領漲': 1.4, '领涨': 1.4, '受惠': 1.2, '受益': 1.2,
+  '暴漲': 2.0, '暴涨': 2.0, '提振': 1.3, '企穩': 1.1, '企稳': 1.1, '大買': 1.5, '扫货': 1.6
+};
+
+const DEFAULT_NEG_LEXICON = {
+  '下跌': 1.0, '大跌': 1.6, '重挫': 1.9, '暴跌': 2.2, '跌停': 2.2, '崩跌': 2.4,
+  '崩盤': 2.5, '崩盘': 2.5, '跳水': 1.8, '急跌': 1.6, '賣超': 1.3, '卖超': 1.3,
+  '減持': 1.5, '减持': 1.5, '利空': 1.4, '看壞': 1.2, '看空': 1.3, '悲觀': 1.2, '悲观': 1.2,
+  '衰退': 1.7, '虧損': 1.6, '亏损': 1.6, '跌破': 1.5, '破底': 1.9, '新低': 1.6,
+  '恐慌': 2.0, '疲弱': 1.2, '走弱': 1.1, '萎縮': 1.4, '萎缩': 1.4, '下修': 1.4,
+  '不如預期': 1.6, '不及预期': 1.6, '拋售': 1.7, '抛售': 1.7, '空頭': 1.4, '空头': 1.4,
+  '失守': 1.5, '警訊': 1.4, '警告': 1.4, '衝擊': 1.5, '冲击': 1.5, '風險': 1.2, '风险': 1.2,
+  '賣壓': 1.3, '卖压': 1.3, '探底': 1.5, '降評': 1.6, '下调评级': 1.6,
+  '違約': 2.3, '违约': 2.3, '爆雷': 2.5, '退市': 2.4, '沽空': 1.6,
+  '淨流出': 1.5, '净流出': 1.5, '承壓': 1.2, '承压': 1.2, '走低': 1.1,
+  '收黑': 1.1, '收跌': 1.1, '創低': 1.6, '创新低': 1.6, '低迷': 1.3,
+  '套牢': 1.3, '套現': 1.4, '套现': 1.4, '關稅': 1.5, '关税': 1.5, '制裁': 1.8
+};
+
+// 否定前綴與反轉語境排除（避免「止跌反彈」「無懼利空」被誤算為負向詞）
+const NEG_IGNORE_RX = /(止跌|無懼利空|无惧利空|利空出盡|利空出尽|跌幅收斂|跌幅收窄|跌勢趨緩|跌势趋缓|未跌破|不跌反漲|不跌反涨|化解賣壓|化解卖压|擺脫低迷|摆脱低迷|無畏關稅|无畏关税)/g;
+
+// 動態加權詞庫與 AI 擴充紀錄（持久化於 localStorage）
+let posLexicon = { ...DEFAULT_POS_LEXICON };
+let negLexicon = { ...DEFAULT_NEG_LEXICON };
+let aiLexiconItems = []; // [{ word, polarity: 'pos'|'neg', weight, reason }]
+let RX_POS = null;
+let RX_NEG = null;
+
+function escapeRegex(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function rebuildLexiconRegex() {
+  const posKeys = Object.keys(posLexicon).filter(Boolean).sort((a, b) => b.length - a.length);
+  const negKeys = Object.keys(negLexicon).filter(Boolean).sort((a, b) => b.length - a.length);
+  RX_POS = posKeys.length ? new RegExp('(' + posKeys.map(escapeRegex).join('|') + ')', 'g') : /$^/g;
+  RX_NEG = negKeys.length ? new RegExp('(' + negKeys.map(escapeRegex).join('|') + ')', 'g') : /$^/g;
+}
+
+function loadCustomLexicon() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('cnhkLexiconV1') || '[]');
+    if (Array.isArray(raw)) {
+      aiLexiconItems = raw.filter(it => it && it.word && (it.polarity === 'pos' || it.polarity === 'neg') && isFinite(it.weight));
+    }
+  } catch (e) {
+    aiLexiconItems = [];
+  }
+  posLexicon = { ...DEFAULT_POS_LEXICON };
+  negLexicon = { ...DEFAULT_NEG_LEXICON };
+  aiLexiconItems.forEach(it => {
+    const w = Math.max(0.5, Math.min(3.0, Number(it.weight)));
+    if (it.polarity === 'pos') posLexicon[it.word] = w;
+    else negLexicon[it.word] = w;
+  });
+  rebuildLexiconRegex();
+}
+
+function saveCustomLexicon() {
+  try {
+    localStorage.setItem('cnhkLexiconV1', JSON.stringify(aiLexiconItems));
+  } catch (e) {}
+}
+
+loadCustomLexicon();
+
+// 3. 陸港股即時新聞 RSS 來源（透過公開 RSS-to-JSON 轉接）
+const RSS_FEEDS = [
+  { name: '鉅亨網・陸股', market: 'CN', url: 'https://news.cnyes.com/rss/v1/news/category/cn_stock' },
+  { name: '鉅亨網・港股', market: 'HK', url: 'https://news.cnyes.com/rss/v1/news/category/hk_stock' },
+  { name: 'Google・A股快訊', market: 'CN', url: 'https://news.google.com/rss/search?q=%E4%B8%8A%E8%AD%89+%E6%88%96+A%E8%82%A1+%E6%88%96+%E6%BB%AC%E6%B7%B1300&hl=zh-TW&gl=TW&ceid=TW:zh-Hant' },
+  { name: 'Google・港股恒指', market: 'HK', url: 'https://news.google.com/rss/search?q=%E6%B8%AF%E8%82%A1+%E6%88%96+%E6%81%92%E7%94%9F%E6%8C%87%E6%95%B8+%E6%88%96+%E9%A8%B0%E8%A8%8A&hl=zh-TW&gl=TW&ceid=TW:zh-Hant' }
+];
+
+// 4. 產生穩定的 60 個交易日基準資料（涵蓋上證指數、恒生指數、成交額、籌碼比與正負詞頻）
+// 確保即使在離線或瀏覽器 CORS 受限環境下，儀表板仍可立即完整呈現 60 日滾動 Z-score 與雙軸圖表
+function buildBaseHistory() {
+  const days = [];
+  // 從 2026-12-25 往回推 60 個交易日（跳過週末）
+  const end = new Date('2026-12-25T00:00:00Z');
+  const dates = [];
+  let d = new Date(end);
+  while (dates.length < 60) {
+    const wd = d.getUTCDay();
+    if (wd !== 0 && wd !== 6) {
+      dates.push(d.toISOString().slice(0, 10));
+    }
+    d.setUTCDate(d.getUTCDate() - 1);
+  }
+  dates.reverse();
+
+  // 使用可重現的偽隨機序列，模擬真實陸港股波段（政策刺激拉升 -> 震盪整理 -> 年底回溫）
+  let seed = 20261226;
+  const rnd = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+
+  let sse = 3320;
+  let hsi = 19850;
+  dates.forEach((dateStr, i) => {
+    // 模擬三個波段循環：前段偏弱、中段政策拉抬、後段震盪修復
+    const wave = Math.sin(i / 7.5) * 0.65 + Math.cos(i / 14) * 0.35;
+    const shock = (rnd() - 0.48) * 1.1;
+    const mood = wave + shock;
+
+    const sseChgPct = mood * 0.85;
+    const hsiChgPct = mood * 1.18 + (rnd() - 0.5) * 0.6;
+    const prevSse = sse;
+    const prevHsi = hsi;
+    sse = +(sse * (1 + sseChgPct / 100)).toFixed(2);
+    hsi = +(hsi * (1 + hsiChgPct / 100)).toFixed(2);
+
+    // 兩市成交額（億元人民幣）與港股成交額（億港元）
+    const cnAmt = +(12800 + mood * 2400 + rnd() * 2600).toFixed(1);
+    const hkAmt = +(1350 + mood * 320 + rnd() * 380).toFixed(1);
+
+    // 籌碼情緒代理：A股融資餘額動能/兩融比、港股非沽空多頭佔比（%）
+    const cnSs = +(0.082 + mood * 0.008 + (rnd() - 0.5) * 0.006).toFixed(4);
+    const hkSs = +(0.855 + mood * 0.015 + (rnd() - 0.5) * 0.012).toFixed(4);
+
+    // 每則新聞平均正向詞與負向詞頻率
+    const pos = Math.max(0.08, +(0.34 + Math.max(-0.22, mood * 0.14) + (rnd() - 0.5) * 0.08).toFixed(4));
+    const neg = Math.max(0.04, +(0.22 - Math.min(0.16, mood * 0.12) + (rnd() - 0.5) * 0.09).toFixed(4));
+
+    days.push({
+      d: dateStr,
+      cn: { idx: sse, chg: +(sse - prevSse).toFixed(2), amt: cnAmt, ss: cnSs, pos, neg },
+      hk: { idx: hsi, chg: +(hsi - prevHsi).toFixed(2), amt: hkAmt, ss: hkSs, pos: +(pos * 0.96).toFixed(4), neg: +(neg * 1.05).toFixed(4) },
+      all: {
+        idx: sse,
+        chg: +(sse - prevSse).toFixed(2),
+        amt: +(cnAmt + hkAmt * 0.92).toFixed(1),
+        ss: +((cnSs * 10 + hkSs) / 2).toFixed(4),
+        pos,
+        neg
+      }
+    });
+  });
+  return days;
+}
+
+// 備援即時陸港股新聞樣本（僅在所有外部 RSS 皆因網路/CORS 失敗時啟用）
+const FALLBACK_NEWS = [
+  { t: '中國央行重申適度寬鬆貨幣政策 市場預期擇機降準降息提振A股信心', s: '備援・陸股快訊', m: 'CN', u: '#', ms: Date.now() - 8 * 60000 },
+  { t: '北水掃貨港股科技龍頭 恒生科技指數放量上攻 騰訊、阿里走強', s: '備援・港股快訊', m: 'HK', u: '#', ms: Date.now() - 16 * 60000 },
+  { t: '外資關注關稅衝擊與匯率波動 部分高估值消費股承壓下跌', s: '備援・陸股快訊', m: 'CN', u: '#', ms: Date.now() - 25 * 60000 },
+  { t: '港股盤中止跌反彈 晶片與AI算力板塊領漲 市場情緒明顯回暖', s: '備援・港股快訊', m: 'HK', u: '#', ms: Date.now() - 37 * 60000 },
+  { t: '滬深兩市成交額突破1.5兆元人民幣 券商與新能源車板塊強勢翻紅', s: '備援・陸股快訊', m: 'CN', u: '#', ms: Date.now() - 48 * 60000 },
+  { t: '多家內房企公布銷售數據不如預期 房地產板塊面臨賣壓與降評風險', s: '備援・港股快訊', m: 'HK', u: '#', ms: Date.now() - 62 * 60000 },
+  { t: '互聯網龍頭加碼股票回購計畫 機構看好獲利成長優於預期', s: '備援・港股快訊', m: 'HK', u: '#', ms: Date.now() - 75 * 60000 },
+  { t: '證監會推動中長期資金入市 國企高息股與紅利ETF獲資金淨流入', s: '備援・陸股快訊', m: 'CN', u: '#', ms: Date.now() - 88 * 60000 },
+  { t: '部分績差微盤股發布業績預虧與退市風險警訊 盤中重挫跌停', s: '備援・陸股快訊', m: 'CN', u: '#', ms: Date.now() - 105 * 60000 },
+  { t: '南向資金連續十日淨買入港股 高息電信與能源板塊無懼利空走強', s: '備援・港股快訊', m: 'HK', u: '#', ms: Date.now() - 122 * 60000 },
+  { t: '半導體國產替代題材升溫 科創50盤中突破前高 資金追價意願增溫', s: '備援・陸股快訊', m: 'CN', u: '#', ms: Date.now() - 140 * 60000 },
+  { t: '恒生指數午後震盪收窄 市場靜待中國最新PMI與社融數據公布', s: '備援・港股快訊', m: 'HK', u: '#', ms: Date.now() - 165 * 60000 }
+];
+
+// 5. 應用程式狀態管理
+const BASE_HISTORY = buildBaseHistory();
+let savedHistory = {};
+try {
+  savedHistory = JSON.parse(localStorage.getItem('cnhkSentV1') || '{}');
+} catch (e) {
+  savedHistory = {};
+}
+
+const state = {
+  market: 'ALL', // 'ALL' | 'CN' | 'HK'
+  news: [],
+  isLiveNews: false,
+  isLiveQuote: false,
+  liveQuotes: {
+    CN: null, // { idx, chg, amt, date }
+    HK: null
+  },
+  filter: { mood: 'all', src: 'all', kw: '' },
+  showNegMarks: true,
+  busy: false
+};
+
+// DOM 工具與格式化函式
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function moodLabel(s) {
+  if (s >= 75) return '極度樂觀';
+  if (s >= 60) return '偏多樂觀';
+  if (s > 40) return '中性震盪';
+  if (s > 25) return '偏空保守';
+  return '極度恐慌';
+}
+
+function moodColorClass(s) {
+  if (s >= 60) return 'text-rose-600 dark:text-rose-400';
+  if (s <= 40) return 'text-emerald-600 dark:text-emerald-400';
+  return 'text-slate-800 dark:text-slate-100';
+}
+
+function fmtTime(ms) {
+  const d = new Date(ms || Date.now());
+  const pad = n => String(n).padStart(2, '0');
+  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// 6. 關鍵字加權計數與高亮引擎（支援否定語境排除與 AI 權重倍率）
+function analyzeHeadline(rawTitle) {
+  const title = String(rawTitle || '').trim();
+  // 先遮罩否定語境，避免誤判為負向詞
+  const maskedForNeg = title.replace(NEG_IGNORE_RX, '');
+  const posMatches = title.match(RX_POS) || [];
+  const negMatches = maskedForNeg.match(RX_NEG) || [];
+  const pScore = posMatches.reduce((sum, w) => sum + (posLexicon[w] || 1.0), 0);
+  const nScore = negMatches.reduce((sum, w) => sum + (negLexicon[w] || 1.0), 0);
+  return {
+    p: +pScore.toFixed(2),
+    n: +nScore.toFixed(2),
+    posWords: posMatches,
+    negWords: negMatches
+  };
+}
+
+function highlightHeadline(rawTitle) {
+  const tokens = [];
+  // 暫存否定語境片語，避免被標成負向綠底
+  let safe = String(rawTitle || '').replace(NEG_IGNORE_RX, m => {
+    tokens.push(m);
+    return `\u0000${tokens.length - 1}\u0000`;
+  });
+  safe = esc(safe)
+    .replace(RX_POS, m => {
+      const wt = (posLexicon[m] || 1.0).toFixed(1);
+      return `<mark class="hl-pos" title="正向權重 ×${wt}">${m}</mark>`;
+    })
+    .replace(RX_NEG, m => {
+      const wt = (negLexicon[m] || 1.0).toFixed(1);
+      return `<mark class="hl-neg" title="負向權重 ×${wt}">${m}</mark>`;
+    })
+    .replace(/\u0000(\d+)\u0000/g, (_, idx) => `<span class="underline decoration-dotted decoration-slate-400" title="已排除否定誤判語境">${esc(tokens[idx])}</span>`);
+  return safe;
+}
+
+// 7. 取得目前視角的 60 日滾動序列與 Z-score 基準
+function getMarketKey() {
+  return state.market === 'CN' ? 'cn' : state.market === 'HK' ? 'hk' : 'all';
+}
+
+function getSeries() {
+  const mk = getMarketKey();
+  const map = {};
+  BASE_HISTORY.forEach(row => {
+    map[row.d] = { d: row.d, ...row[mk] };
+  });
+  // 合併本機已儲存的真實交易日紀錄
+  Object.entries(savedHistory).forEach(([d, rec]) => {
+    if (rec && rec[mk] && isFinite(rec[mk].idx)) {
+      map[d] = { d, ...rec[mk] };
+    }
+  });
+  return Object.values(map).sort((a, b) => (a.d < b.d ? -1 : 1)).slice(-60);
+}
+
+function computeBaseline(series) {
+  const base = {};
+  ALL_KEYS.forEach(k => {
+    const vals = series.map(r => r[k]).filter(isFinite);
+    const mean = vals.reduce((a, b) => a + b, 0) / (vals.length || 1);
+    const std = Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / (vals.length || 1)) || 1e-6;
+    base[k] = { m: mean, s: std };
+  });
+  return base;
+}
+
+function calcZ(k, v, base) {
+  return Math.max(-3, Math.min(3, (v - base[k].m) / base[k].s));
+}
+
+function calcScore(row, keys, base) {
+  const num = keys.reduce((acc, k) => acc + WEIGHTS[k] * calcZ(k, row[k], base), 0);
+  const den = keys.reduce((acc, k) => acc + Math.abs(WEIGHTS[k]), 0);
+  return 100 / (1 + Math.exp(-2 * (num / den)));
+}
+
+// 取得當下最新快照（結合即時新聞詞頻與即時/基準指數）
+function getCurrentSnapshot(series) {
+  const latest = { ...series[series.length - 1] };
+  const scopedNews = state.market === 'ALL'
+    ? state.news
+    : state.news.filter(n => n.m === state.market);
+
+  if (scopedNews.length >= 3) {
+    latest.pos = scopedNews.reduce((a, b) => a + b.p, 0) / scopedNews.length;
+    latest.neg = scopedNews.reduce((a, b) => a + b.n, 0) / scopedNews.length;
+  }
+
+  // 若有抓取到即時 Yahoo 指數報價，更新點位與漲跌
+  if (state.market === 'HK' && state.liveQuotes.HK) {
+    latest.idx = state.liveQuotes.HK.idx;
+    latest.chg = state.liveQuotes.HK.chg;
+    latest.d = state.liveQuotes.HK.date || latest.d;
+  } else if ((state.market === 'CN' || state.market === 'ALL') && state.liveQuotes.CN) {
+    latest.idx = state.liveQuotes.CN.idx;
+    latest.chg = state.liveQuotes.CN.chg;
+    latest.d = state.liveQuotes.CN.date || latest.d;
+  }
+  return latest;
+}
+
+// 8. 繪製雙軸互動 SVG 圖表（左軸：綜合情緒 0-100，右軸：上證或恒生指數）
+function renderDualChart(series, base) {
+  const wrap = $('dualChartWrap');
+  const w = 1000, h = 285, l = 46, r = 64, t = 18, b = 30;
+  const pts = series.map(row => ({
+    d: row.d,
+    s: calcScore(row, ALL_KEYS, base),
+    negZ: calcZ('neg', row.neg, base),
+    idx: row.idx
+  }));
+
+  const idxs = pts.map(p => p.idx);
+  const minI = Math.min(...idxs);
+  const maxI = Math.max(...idxs);
+  const padI = (maxI - minI) * 0.12 || 100;
+  const loI = Math.floor((minI - padI) / 50) * 50;
+  const hiI = Math.ceil((maxI + padI) / 50) * 50;
+
+  const x = i => l + (pts.length > 1 ? i * (w - l - r) / (pts.length - 1) : 0);
+  const yS = v => t + (100 - v) / 100 * (h - t - b);
+  const yI = v => t + (hiI - v) / (hiI - loI || 1) * (h - t - b);
+
+  const isDark = document.documentElement.classList.contains('dark');
+  const gridCol = isDark ? '#1e293b' : '#e2e8f0';
+  const textCol = isDark ? '#94a3b8' : '#64748b';
+  const lineS = isDark ? '#38bdf8' : '#0284c7';
+  const lineI = '#f59e0b';
+
+  let svgParts = `
+    <!-- 過熱與恐慌色帶 -->
+    <rect x="${l}" y="${yS(100)}" width="${w - l - r}" height="${yS(80) - yS(100)}" fill="rgba(225, 29, 72, 0.08)"/>
+    <rect x="${l}" y="${yS(20)}" width="${w - l - r}" height="${yS(0) - yS(20)}" fill="rgba(5, 150, 105, 0.09)"/>
+    <text x="${l + 8}" y="${yS(90) + 4}" fill="#e11d48" font-size="11" font-weight="600">過熱區 (80+)</text>
+    <text x="${l + 8}" y="${yS(10) + 4}" fill="#059669" font-size="11" font-weight="600">恐慌區 (20-)</text>
+  `;
+
+  // 水平格線與左右刻度
+  for (let i = 0; i <= 4; i++) {
+    const sv = i * 25;
+    const iv = loI + (hiI - loI) * i / 4;
+    const yy = yS(sv);
+    svgParts += `<line x1="${l}" x2="${w - r}" y1="${yy}" y2="${yy}" stroke="${gridCol}" ${sv === 50 ? 'stroke-dasharray="4 4"' : ''}/>`;
+    svgParts += `<text x="${l - 8}" y="${yy + 4}" text-anchor="end" fill="${textCol}" font-size="11">${sv}</text>`;
+    svgParts += `<text x="${w - r + 8}" y="${yy + 4}" text-anchor="start" fill="${textCol}" font-size="11">${Math.round(iv).toLocaleString()}</text>`;
+  }
+
+  // X 軸日期標籤
+  const step = Math.max(1, Math.ceil(pts.length / 8));
+  pts.forEach((p, i) => {
+    if (i % step === 0 || i === pts.length - 1) {
+      const anchor = i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle';
+      svgParts += `<text x="${x(i)}" y="${h - 8}" text-anchor="${anchor}" fill="${textCol}" font-size="11">${p.d.slice(5)}</text>`;
+    }
+  });
+
+  // 折線：大盤指數 + 綜合情緒
+  const idxPts = pts.map((p, i) => `${x(i)},${yI(p.idx)}`).join(' ');
+  const senPts = pts.map((p, i) => `${x(i)},${yS(p.s)}`).join(' ');
+  svgParts += `<polyline fill="none" stroke="${lineI}" stroke-width="2" stroke-linejoin="round" points="${idxPts}"/>`;
+  svgParts += `<polyline fill="none" stroke="${lineS}" stroke-width="2.6" stroke-linejoin="round" points="${senPts}"/>`;
+
+  // 負向情緒極值標記（論文核心：負向 Z > 1.25 警示點）
+  if (state.showNegMarks) {
+    pts.forEach((p, i) => {
+      if (p.negZ >= 1.25) {
+        svgParts += `<circle cx="${x(i)}" cy="${yS(p.s)}" r="4" fill="#10b981" stroke="${isDark ? '#0f172a' : '#ffffff'}" stroke-width="1.5"/>`;
+      }
+    });
+  }
+
+  // 十字準線與互動命中區
+  svgParts += `
+    <g id="chGroup" style="display:none">
+      <line id="chLine" y1="${t}" y2="${h - b}" stroke="${textCol}" stroke-dasharray="3 3"/>
+      <circle id="chDotS" r="5" fill="${lineS}" stroke="${isDark ? '#0f172a' : '#ffffff'}" stroke-width="2"/>
+      <circle id="chDotI" r="5" fill="${lineI}" stroke="${isDark ? '#0f172a' : '#ffffff'}" stroke-width="2"/>
+    </g>
+    <rect id="chHit" x="${l}" y="${t}" width="${w - l - r}" height="${h - t - b}" fill="transparent" style="cursor:crosshair"/>
+  `;
+
+  wrap.innerHTML = `
+    <svg viewBox="0 0 ${w} ${h}" class="w-full h-auto block" role="img" aria-label="綜合情緒與陸港指數雙軸走勢圖">${svgParts}</svg>
+    <div id="chTip" class="pointer-events-none absolute top-3 left-3 opacity-0 transition-opacity duration-100 z-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 px-3 py-2 text-xs shadow-lg whitespace-nowrap"></div>
+  `;
+
+  const svg = wrap.querySelector('svg');
+  const hit = $('chHit'), grp = $('chGroup'), ln = $('chLine'), dS = $('chDotS'), dI = $('chDotI'), tip = $('chTip');
+  const idxLabel = state.market === 'HK' ? '恒生指數' : '上證指數';
+
+  function updateTip(clientX) {
+    const rc = svg.getBoundingClientRect();
+    const rx = (clientX - rc.left) / rc.width * w;
+    const ratio = Math.max(0, Math.min(1, (rx - l) / (w - l - r)));
+    const i = Math.round(ratio * (pts.length - 1));
+    const p = pts[i];
+    const px = x(i);
+
+    grp.style.display = '';
+    ln.setAttribute('x1', px); ln.setAttribute('x2', px);
+    dS.setAttribute('cx', px); dS.setAttribute('cy', yS(p.s));
+    dI.setAttribute('cx', px); dI.setAttribute('cy', yI(p.idx));
+
+    const warnHtml = p.negZ >= 1.25
+      ? `<div class="text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">⚠ 負向情緒偏高 (Z=${p.negZ.toFixed(2)})</div>`
+      : '';
+    tip.innerHTML = `
+      <div class="font-bold text-slate-800 dark:text-slate-100 mb-0.5">${p.d}</div>
+      <div><span style="color:${lineS}">●</span> 綜合情緒：<strong>${p.s.toFixed(1)}</strong>（${moodLabel(p.s)}）</div>
+      <div><span style="color:${lineI}">●</span> ${idxLabel}：<strong>${p.idx.toLocaleString()}</strong></div>
+      ${warnHtml}
+    `;
+    tip.classList.remove('opacity-0');
+    const pct = px / w;
+    if (pct > 0.62) {
+      tip.style.left = 'auto';
+      tip.style.right = `calc(${(1 - pct) * 100}% + 14px)`;
+    } else {
+      tip.style.right = 'auto';
+      tip.style.left = `calc(${pct * 100}% + 14px)`;
+    }
+  }
+
+  const hideTip = () => {
+    grp.style.display = 'none';
+    tip.classList.add('opacity-0');
+  };
+
+  hit.addEventListener('mousemove', e => updateTip(e.clientX));
+  hit.addEventListener('mouseleave', hideTip);
+  hit.addEventListener('touchstart', e => { if (e.touches[0]) updateTip(e.touches[0].clientX); }, { passive: true });
+  hit.addEventListener('touchmove', e => { if (e.touches[0]) updateTip(e.touches[0].clientX); }, { passive: true });
+  hit.addEventListener('touchend', hideTip);
+}
+
+// 9. 渲染新聞列表與高頻情緒詞
+function renderNewsSection() {
+  const kw = state.filter.kw.trim().toLowerCase();
+  const scoped = state.market === 'ALL' ? state.news : state.news.filter(n => n.m === state.market);
+
+  // 更新來源下拉選單
+  const srcSelect = $('srcFilter');
+  const prevSrc = state.filter.src;
+  const sources = [...new Set(scoped.map(n => n.s))];
+  srcSelect.innerHTML = '<option value="all">全部來源</option>' +
+    sources.map(s => `<option value="${esc(s)}" ${s === prevSrc ? 'selected' : ''}>${esc(s)}</option>`).join('');
+  if (prevSrc !== 'all' && !sources.includes(prevSrc)) {
+    state.filter.src = 'all';
+    srcSelect.value = 'all';
+  }
+
+  // 篩選顯示項目
+  const list = scoped.filter(n => {
+    if (state.filter.src !== 'all' && n.s !== state.filter.src) return false;
+    if (state.filter.mood === 'pos' && !(n.p > n.n)) return false;
+    if (state.filter.mood === 'neg' && !(n.n > n.p)) return false;
+    if (state.filter.mood === 'neu' && !(n.p === n.n)) return false;
+    if (kw && !n.t.toLowerCase().includes(kw)) return false;
+    return true;
+  });
+
+  $('newsCountBadge').textContent = `${list.length} / ${scoped.length} 則`;
+
+  // 多空分佈比例條
+  const posCnt = scoped.filter(n => n.p > n.n).length;
+  const negCnt = scoped.filter(n => n.n > n.p).length;
+  const neuCnt = scoped.length - posCnt - negCnt;
+  const total = scoped.length || 1;
+  $('moodDistText').textContent = `${posCnt} 多 / ${negCnt} 空 / ${neuCnt} 中性`;
+  $('barPos').style.width = `${(posCnt / total) * 100}%`;
+  $('barNeu').style.width = `${(neuCnt / total) * 100}%`;
+  $('barNeg').style.width = `${(negCnt / total) * 100}%`;
+
+  // 統計今日高頻命中詞
+  const wordFreq = {};
+  scoped.forEach(item => {
+    item.posWords.forEach(w => { wordFreq['P:' + w] = (wordFreq['P:' + w] || 0) + 1; });
+    item.negWords.forEach(w => { wordFreq['N:' + w] = (wordFreq['N:' + w] || 0) + 1; });
+  });
+  const topWords = Object.entries(wordFreq).sort((a, b) => b[1] - a[1]).slice(0, 14);
+  $('topKeywords').innerHTML = topWords.length
+    ? topWords.map(([k, count]) => {
+        const isPos = k.startsWith('P:');
+        const word = k.slice(2);
+        const cls = isPos
+          ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/60'
+          : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60';
+        return `<button data-kw="${esc(word)}" class="kw-chip px-2.5 py-1 rounded-full border ${cls} hover:opacity-80 transition cursor-pointer">${esc(word)} <span class="opacity-70">×${count}</span></button>`;
+      }).join('')
+    : '<span class="text-slate-400">尚無命中關鍵字</span>';
+
+  // 渲染新聞清單
+  if (!list.length) {
+    $('newsList').innerHTML = `<div class="py-12 text-center text-sm text-slate-400">沒有符合目前篩選條件的新聞</div>`;
+    return;
+  }
+
+  $('newsList').innerHTML = list.map(item => {
+    const net = item.p - item.n;
+    const tag = net > 0
+      ? '<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300">偏多</span>'
+      : net < 0
+      ? '<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">偏空</span>'
+      : '<span class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">中性</span>';
+    const mktBadge = item.m === 'CN'
+      ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">A股</span>'
+      : '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300">港股</span>';
+    const linkOpen = /^https?:/.test(item.u)
+      ? `<a href="${esc(item.u)}" target="_blank" rel="noopener" class="hover:text-sky-600 dark:hover:text-sky-400 transition">`
+      : `<span>`;
+    const linkClose = /^https?:/.test(item.u) ? '</a>' : '</span>';
+
+    return `
+      <article class="py-3.5 flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-sm sm:text-[15px] font-medium leading-snug text-slate-900 dark:text-slate-100">
+            ${linkOpen}${highlightHeadline(item.t)}${linkClose}
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            ${mktBadge}
+            <span>${esc(item.s)}</span>
+            <span>•</span>
+            <span class="tabular-nums">${fmtTime(item.ms)}</span>
+          </div>
+        </div>
+        <div class="flex sm:flex-col items-center sm:items-end gap-2 shrink-0">
+          ${tag}
+          <div class="flex items-center gap-2 text-xs tabular-nums" title="依詞彙權重加總計算">
+            <span class="text-rose-600 dark:text-rose-400 font-medium">+${item.p.toFixed(1)}</span>
+            <span class="text-slate-300 dark:text-slate-700">/</span>
+            <span class="text-emerald-600 dark:text-emerald-400 font-medium">-${item.n.toFixed(1)}</span>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join('');
+}
+
+// 9.5 渲染 AI 加權詞庫管理清單
+function renderLexiconPanel() {
+  const totalWords = Object.keys(posLexicon).length + Object.keys(negLexicon).length;
+  $('lexiconCountBadge').textContent = `共 ${totalWords} 詞（AI +${aiLexiconItems.length}）`;
+
+  const container = $('aiLexiconList');
+  if (!aiLexiconItems.length) {
+    container.innerHTML = `<div class="text-xs text-slate-400 py-3 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800">尚未透過 AI 擴充詞彙，點擊上方按鈕即可依今日新聞自動生成加權詞庫。</div>`;
+    return;
+  }
+
+  container.innerHTML = aiLexiconItems.map((it, idx) => {
+    const isPos = it.polarity === 'pos';
+    const badgeCls = isPos
+      ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300'
+      : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300';
+    return `
+      <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-xs">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold ${badgeCls}">${isPos ? '正向' : '負向'}</span>
+            <span class="font-semibold text-slate-800 dark:text-slate-100">${esc(it.word)}</span>
+          </div>
+          ${it.reason ? `<div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5" title="${esc(it.reason)}">${esc(it.reason)}</div>` : ''}
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <input type="number" min="0.5" max="3.0" step="0.1" value="${Number(it.weight).toFixed(1)}" data-idx="${idx}" class="lex-wt-input w-14 px-1.5 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-right tabular-nums font-semibold text-slate-700 dark:text-slate-200" title="調整詞彙權重 (0.5–3.0)">
+          <button data-del-idx="${idx}" class="lex-del-btn p-1 text-slate-400 hover:text-rose-500 transition cursor-pointer" title="移除此詞">✕</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// 重新掃描現有新聞並重算全站分數
+function reanalyzeAndRender() {
+  state.news = state.news.map(n => ({ ...n, ...analyzeHeadline(n.t) }));
+  renderLexiconPanel();
+  renderAll();
+}
+
+// 9.6 呼叫 Gemini API (gemini-3-flash-preview) 智慧擴充情緒詞庫與權重（含指數退避重試）
+function setAiStatus(msg, tone = 'info') {
+  const el = $('aiStatusMsg');
+  if (!msg) {
+    el.classList.add('hidden');
+    return;
+  }
+  const styles = {
+    info: 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300',
+    ok: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300',
+    err: 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
+  };
+  el.className = `text-xs rounded-lg px-2.5 py-1.5 ${styles[tone] || styles.info}`;
+  el.textContent = msg;
+}
+
+async function fetchGeminiWithBackoff(url, payload, maxRetries = 4) {
+  let delay = 1000;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) return await res.json();
+      if ((res.status === 429 || res.status >= 500) && attempt < maxRetries) {
+        await new Promise(r => setTimeout(r, delay));
+        delay *= 2;
+        continue;
+      }
+      throw new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      if (attempt < maxRetries) {
+        await new Promise(r => setTimeout(r, delay));
+        delay *= 2;
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+async function expandLexiconWithAI() {
+  const btn = $('aiExpandBtn');
+  const spinner = $('aiSpinner');
+  const topic = ($('aiTopicInput').value || '').trim();
+  btn.disabled = true;
+  spinner.classList.remove('hidden');
+  setAiStatus('AI 正在分析陸港股語境並計算新詞權重…', 'info');
+
+  try {
+    const sampleHeadlines = state.news.slice(0, 18).map(n => n.t).join('\n');
+    const existingSample = [...Object.keys(posLexicon), ...Object.keys(negLexicon)].slice(0, 80).join('、');
+    const topicLine = topic ? `特別聚焦於使用者指定題材：「${topic}」。` : '聚焦於當前陸港股（A股與港股）主流政策、資金面與財報題材。';
+
+    const userPrompt = `你是一位專精於中研院人社中心《新聞情緒指標與股價指數之關係》量化模型的陸港股財經 NLP 專家。
+${topicLine}
+請根據下方即時陸港股新聞標題，發掘 8 個高辨識度的繁體或簡體財經情緒詞彙（正負向兼具，避免與既有詞庫完全重複），並依照該詞彙對大盤/個股的短期情緒衝擊力賦予權重（0.8 到 2.8 之間；一般波動約 1.0–1.3，重大政策/業績/系統性風險如「爆雷、降準、國家隊護盤、清倉式減持」可達 1.8–2.6）。
+
+既有部分詞庫：${existingSample}
+
+目前即時新聞標題樣本：
+${sampleHeadlines}`;
+
+    const apiKey = "";
+    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+    const payload = {
+      contents: [{ parts: [{ text: userPrompt }] }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              word: { type: "STRING" },
+              polarity: { type: "STRING", enum: ["pos", "neg"] },
+              weight: { type: "NUMBER" },
+              reason: { type: "STRING" }
+            },
+            required: ["word", "polarity", "weight", "reason"]
+          }
+        }
+      }
+    };
+
+    const result = await fetchGeminiWithBackoff(apiUrl, payload);
+    const rawText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!rawText) throw new Error('AI 未回傳有效內容');
+
+    const parsed = JSON.parse(rawText);
+    if (!Array.isArray(parsed) || !parsed.length) throw new Error('回傳詞彙為空');
+
+    let addedCount = 0;
+    parsed.forEach(item => {
+      const word = String(item.word || '').trim();
+      const polarity = item.polarity === 'neg' ? 'neg' : 'pos';
+      const weight = +Math.max(0.5, Math.min(3.0, Number(item.weight) || 1.2)).toFixed(1);
+      const reason = String(item.reason || '').trim().slice(0, 40);
+      if (!word || word.length < 2 || word.length > 10) return;
+
+      const existIdx = aiLexiconItems.findIndex(x => x.word === word);
+      if (existIdx >= 0) {
+        aiLexiconItems[existIdx] = { word, polarity, weight, reason };
+      } else {
+        aiLexiconItems.unshift({ word, polarity, weight, reason });
+      }
+      if (polarity === 'pos') posLexicon[word] = weight;
+      else negLexicon[word] = weight;
+      addedCount++;
+    });
+
+    rebuildLexiconRegex();
+    saveCustomLexicon();
+    reanalyzeAndRender();
+    setAiStatus(`成功以 AI 擴充／更新 ${addedCount} 個加權詞彙，並已即時重算情緒指標！`, 'ok');
+  } catch (err) {
+    setAiStatus('AI 擴充暫時失敗（請確認網路連線或稍後重試）。', 'err');
+  } finally {
+    btn.disabled = false;
+    spinner.classList.add('hidden');
+  }
+}
+
+// 10. 主繪製函式（整合所有卡片、明細表、圖表與新聞）
+function renderAll() {
+  const series = getSeries();
+  const base = computeBaseline(series);
+  const cur = getCurrentSnapshot(series);
+
+  // 更新基準資訊與標題
+  const idxTitle = state.market === 'HK' ? '恒生指數 (HSI)' : state.market === 'CN' ? '上證指數 (SSE)' : '上證指數（陸港綜合）';
+  $('chartIdxTitle').textContent = idxTitle;
+  $('legendIdx').textContent = state.market === 'HK' ? '恒生指數' : '上證指數';
+  $('idxName').textContent = `${idxTitle}（${cur.d}）`;
+  $('baseRangeText').textContent = `滾動基準：${series[0].d} ～ ${series[series.length - 1].d}（共 ${series.length} 個交易日）`;
+
+  // 綜合情緒 & 純新聞情緒
+  const sAll = calcScore(cur, ALL_KEYS, base);
+  const sNews = calcScore(cur, NEWS_KEYS, base);
+
+  $('scoreAll').textContent = sAll.toFixed(1);
+  $('scoreAll').className = `text-5xl font-bold tabular-nums tracking-tight ${moodColorClass(sAll)}`;
+  $('labelAll').textContent = moodLabel(sAll);
+  $('labelAll').className = `text-base font-semibold ${moodColorClass(sAll)}`;
+  $('ptrAll').style.left = `${sAll}%`;
+
+  $('scoreNews').textContent = sNews.toFixed(1);
+  $('scoreNews').className = `text-5xl font-bold tabular-nums tracking-tight ${moodColorClass(sNews)}`;
+  $('labelNews').textContent = moodLabel(sNews);
+  $('labelNews').className = `text-base font-semibold ${moodColorClass(sNews)}`;
+  $('ptrNews').style.left = `${sNews}%`;
+
+  // 論文負向情緒預警燈號
+  const negZ = calcZ('neg', cur.neg, base);
+  const negBadge = $('negZBadge');
+  negBadge.textContent = `負向 Z = ${negZ >= 0 ? '+' : ''}${negZ.toFixed(2)}`;
+  if (negZ >= 1.2) {
+    negBadge.className = 'text-xs font-semibold px-2 py-0.5 rounded-full tabular-nums bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300';
+    $('signalTitle').textContent = '負向新聞激增・防禦減碼區';
+    $('signalTitle').className = 'text-xl font-bold text-emerald-600 dark:text-emerald-400';
+    $('signalDesc').textContent = '負向詞頻高於 60 日均值逾 1.2 個標準差。依論文實證，負面報導密集時市場波動放大，宜控管部位或等待情緒降溫。';
+  } else if (negZ <= -0.8 && sAll >= 55) {
+    negBadge.className = 'text-xs font-semibold px-2 py-0.5 rounded-full tabular-nums bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-300';
+    $('signalTitle').textContent = '負向情緒低檔・偏多順勢區';
+    $('signalTitle').className = 'text-xl font-bold text-rose-600 dark:text-rose-400';
+    $('signalDesc').textContent = '負面新聞顯著低於歷史均值且綜合情緒正向，符合論文做多濾網條件，盤面風險偏好相對友善。';
+  } else {
+    negBadge.className = 'text-xs font-semibold px-2 py-0.5 rounded-full tabular-nums bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
+    $('signalTitle').textContent = '負向情緒常態・中性觀察';
+    $('signalTitle').className = 'text-xl font-bold text-slate-800 dark:text-slate-100';
+    $('signalDesc').textContent = '目前負面新聞密度落於近 60 日常態區間內，尚未觸發極端恐慌警戒，建議搭配量能與權值股動向觀察。';
+  }
+
+  // 基準指數漲跌顯示
+  const chgSign = cur.chg >= 0 ? '+' : '';
+  const chgCls = cur.chg >= 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400';
+  $('idxQuote').innerHTML = `${cur.idx.toLocaleString()} <span class="${chgCls} ml-1">(${chgSign}${cur.chg.toFixed(2)})</span>`;
+
+  // 四因子明細表
+  const factorMeta = {
+    pos: { name: '正向詞頻 (+1.563)', fmt: v => v.toFixed(2) },
+    neg: { name: '負向詞頻 (-2.728)', fmt: v => v.toFixed(2) },
+    amt: { name: state.market === 'HK' ? '港股成交額 (+0.188)' : '兩市成交額 (+0.188)', fmt: v => `${Math.round(v).toLocaleString()}億` },
+    ss:  { name: state.market === 'HK' ? '非沽空多頭比 (+1.353)' : '兩融籌碼比 (+1.353)', fmt: v => `${(v * 100).toFixed(2)}%` }
+  };
+
+  $('factorTable').innerHTML = ALL_KEYS.map(k => {
+    const zVal = calcZ(k, cur[k], base);
+    const impact = WEIGHTS[k] * zVal;
+    const zCls = impact >= 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400';
+    return `
+      <tr>
+        <td class="py-2.5 text-slate-700 dark:text-slate-200 font-medium">${factorMeta[k].name}</td>
+        <td class="py-2.5 text-right text-slate-900 dark:text-white font-semibold">${factorMeta[k].fmt(cur[k])}</td>
+        <td class="py-2.5 text-right text-slate-500 dark:text-slate-400">${factorMeta[k].fmt(base[k].m)}</td>
+        <td class="py-2.5 text-right font-semibold ${zCls}">${zVal >= 0 ? '+' : ''}${zVal.toFixed(2)}</td>
+      </tr>
+    `;
+  }).join('');
+
+  renderDualChart(series, base);
+  renderNewsSection();
+}
+
+// 11. 非同步資料抓取（帶超時與優雅降級備援）
+async function fetchJsonWithTimeout(url, ms = 9000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchLiveFeeds() {
+  const results = await Promise.all(RSS_FEEDS.map(async feed => {
+    try {
+      const api = 'https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent(feed.url);
+      const data = await fetchJsonWithTimeout(api, 8500);
+      if (data.status !== 'ok' || !Array.isArray(data.items)) throw new Error('RSS invalid');
+      return data.items.map(it => {
+        const tmp = document.createElement('textarea');
+        tmp.innerHTML = it.title || '';
+        const cleanTitle = tmp.value.replace(/\s*-\s*[^-]+$/, '').trim();
+        const ts = Date.parse((it.pubDate || '').replace(' ', 'T') + 'Z') || Date.now();
+        const stats = analyzeHeadline(cleanTitle);
+        return {
+          t: cleanTitle,
+          s: feed.name,
+          m: feed.market,
+          u: it.link || '#',
+          ms: ts,
+          ...stats
+        };
+      });
+    } catch (e) {
+      return [];
+    }
+  }));
+
+  // 去除重複標題並依時間新到舊排序
+  const seen = new Set();
+  const merged = results.flat().filter(item => {
+    if (!item.t || seen.has(item.t)) return false;
+    seen.add(item.t);
+    return true;
+  }).sort((a, b) => b.ms - a.ms);
+
+  return merged;
+}
+
+// 嘗試抓取上證指數 (000001.SS) 與恒生指數 (^HSI) 即時收盤/盤中點位
+async function fetchLiveIndex(symbol) {
+  try {
+    const target = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=5d&interval=1d`;
+    const proxy = `https://api.allorigins.win/raw?url=${encodeURIComponent(target)}`;
+    const j = await fetchJsonWithTimeout(proxy, 7500);
+    const meta = j?.chart?.result?.[0]?.meta;
+    if (!meta || !isFinite(meta.regularMarketPrice)) return null;
+    const price = +meta.regularMarketPrice.toFixed(2);
+    const prev = isFinite(meta.chartPreviousClose) ? meta.chartPreviousClose : price;
+    const date = meta.regularMarketTime
+      ? new Date(meta.regularMarketTime * 1000).toISOString().slice(0, 10)
+      : new Date().toISOString().slice(0, 10);
+    return { idx: price, chg: +(price - prev).toFixed(2), date };
+  } catch (e) {
+    return null;
+  }
+}
+
+function showNotice(text) {
+  if (!text) {
+    $('noticeBanner').classList.add('hidden');
+    return;
+  }
+  $('noticeText').textContent = text;
+  $('noticeBanner').classList.remove('hidden');
+}
+
+async function refreshAllData() {
+  if (state.busy) return;
+  state.busy = true;
+  $('refreshBtn').disabled = true;
+  $('refreshIcon').classList.add('animate-spin');
+  $('statusLine').textContent = '正在同步陸港股即時新聞與指數行情…';
+
+  try {
+    const [liveNews, cnQuote, hkQuote] = await Promise.all([
+      fetchLiveFeeds(),
+      fetchLiveIndex('000001.SS'),
+      fetchLiveIndex('^HSI')
+    ]);
+
+    if (cnQuote) state.liveQuotes.CN = cnQuote;
+    if (hkQuote) state.liveQuotes.HK = hkQuote;
+    state.isLiveQuote = !!(cnQuote || hkQuote);
+
+    if (liveNews.length >= 6) {
+      state.news = liveNews;
+      state.isLiveNews = true;
+      showNotice('');
+    } else {
+      // 網路或 CORS 受限時自動切換至內建陸港股備援新聞流
+      state.news = FALLBACK_NEWS.map(n => ({ ...n, ...analyzeHeadline(n.t) }));
+      state.isLiveNews = false;
+      showNotice('目前預覽環境或網路限制外部即時新聞連線，已自動啟用內建陸港股快訊與 60 日歷史基準模式；下載至本機瀏覽器開啟即可直連即時串流。');
+    }
+
+    // 更新頂部狀態徽章
+    const badge = $('liveBadge');
+    if (state.isLiveNews) {
+      badge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300';
+      badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>即時新聞串流';
+    } else {
+      badge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300';
+      badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>離線基準模式';
+    }
+
+    // 若成功取得即時新聞與即時交易日指數，寫入 localStorage 供滾動 60 日累積
+    if (state.isLiveNews && (cnQuote || hkQuote)) {
+      const tDate = (cnQuote && cnQuote.date) || (hkQuote && hkQuote.date);
+      if (tDate) {
+        const lastBase = BASE_HISTORY[BASE_HISTORY.length - 1];
+        const cnNews = state.news.filter(n => n.m === 'CN');
+        const hkNews = state.news.filter(n => n.m === 'HK');
+        const avg = (arr, k, fb) => arr.length ? arr.reduce((a, b) => a + b[k], 0) / arr.length : fb;
+        savedHistory[tDate] = {
+          cn: {
+            ...lastBase.cn,
+            idx: cnQuote ? cnQuote.idx : lastBase.cn.idx,
+            chg: cnQuote ? cnQuote.chg : lastBase.cn.chg,
+            pos: avg(cnNews, 'p', lastBase.cn.pos),
+            neg: avg(cnNews, 'n', lastBase.cn.neg)
+          },
+          hk: {
+            ...lastBase.hk,
+            idx: hkQuote ? hkQuote.idx : lastBase.hk.idx,
+            chg: hkQuote ? hkQuote.chg : lastBase.hk.chg,
+            pos: avg(hkNews, 'p', lastBase.hk.pos),
+            neg: avg(hkNews, 'n', lastBase.hk.neg)
+          },
+          all: {
+            ...lastBase.all,
+            idx: cnQuote ? cnQuote.idx : lastBase.all.idx,
+            chg: cnQuote ? cnQuote.chg : lastBase.all.chg,
+            pos: avg(state.news, 'p', lastBase.all.pos),
+            neg: avg(state.news, 'n', lastBase.all.neg)
+          }
+        };
+        try { localStorage.setItem('cnhkSentV1', JSON.stringify(savedHistory)); } catch (e) {}
+      }
+    }
+
+    const nowStr = fmtTime(Date.now());
+    $('statusLine').textContent = `已載入 ${state.news.length} 則陸港財經快訊｜最後更新：${nowStr}｜每 5 分鐘自動刷新`;
+    renderAll();
+  } catch (err) {
+    showNotice('更新過程發生異常，已保留目前基準資料。');
+  } finally {
+    state.busy = false;
+    $('refreshBtn').disabled = false;
+    $('refreshIcon').classList.remove('animate-spin');
+  }
+}
+
+// 12. 互動事件綁定
+document.querySelectorAll('.mkt-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.market = btn.dataset.market;
+    document.querySelectorAll('.mkt-btn').forEach(b => {
+      const active = b === btn;
+      b.className = active
+        ? 'mkt-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+        : 'mkt-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition text-slate-600 dark:text-slate-300 hover:text-slate-900';
+    });
+    renderAll();
+  });
+});
+
+$('moodPills').addEventListener('click', e => {
+  const btn = e.target.closest('.mood-pill');
+  if (!btn) return;
+  state.filter.mood = btn.dataset.mood;
+  $('moodPills').querySelectorAll('.mood-pill').forEach(b => {
+    const active = b === btn;
+    b.className = active
+      ? 'mood-pill px-3 py-1.5 rounded-full text-xs font-medium bg-slate-900 text-white dark:bg-sky-600 transition cursor-pointer'
+      : 'mood-pill px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer';
+  });
+  renderNewsSection();
+});
+
+$('srcFilter').addEventListener('change', e => {
+  state.filter.src = e.target.value;
+  renderNewsSection();
+});
+
+$('kwSearch').addEventListener('input', e => {
+  state.filter.kw = e.target.value;
+  renderNewsSection();
+});
+
+$('topKeywords').addEventListener('click', e => {
+  const chip = e.target.closest('.kw-chip');
+  if (!chip) return;
+  const kw = chip.dataset.kw;
+  $('kwSearch').value = state.filter.kw === kw ? '' : kw;
+  state.filter.kw = $('kwSearch').value;
+  renderNewsSection();
+});
+
+$('toggleNegMarks').addEventListener('change', e => {
+  state.showNegMarks = e.target.checked;
+  renderAll();
+});
+
+$('refreshBtn').addEventListener('click', refreshAllData);
+$('noticeClose').addEventListener('click', () => showNotice(''));
+$('aiExpandBtn').addEventListener('click', expandLexiconWithAI);
+$('aiTopicInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') expandLexiconWithAI();
+});
+
+// 監聽 AI 詞庫權重微調與刪除
+$('aiLexiconList').addEventListener('change', e => {
+  const input = e.target.closest('.lex-wt-input');
+  if (!input) return;
+  const idx = Number(input.dataset.idx);
+  const item = aiLexiconItems[idx];
+  if (!item) return;
+  const w = +Math.max(0.5, Math.min(3.0, Number(input.value) || 1.0)).toFixed(1);
+  input.value = w.toFixed(1);
+  item.weight = w;
+  if (item.polarity === 'pos') posLexicon[item.word] = w;
+  else negLexicon[item.word] = w;
+  saveCustomLexicon();
+  reanalyzeAndRender();
+});
+
+$('aiLexiconList').addEventListener('click', e => {
+  const delBtn = e.target.closest('.lex-del-btn');
+  if (!delBtn) return;
+  const idx = Number(delBtn.dataset.delIdx);
+  const removed = aiLexiconItems.splice(idx, 1)[0];
+  if (removed) {
+    if (removed.polarity === 'pos') {
+      if (DEFAULT_POS_LEXICON[removed.word]) posLexicon[removed.word] = DEFAULT_POS_LEXICON[removed.word];
+      else delete posLexicon[removed.word];
+    } else {
+      if (DEFAULT_NEG_LEXICON[removed.word]) negLexicon[removed.word] = DEFAULT_NEG_LEXICON[removed.word];
+      else delete negLexicon[removed.word];
+    }
+    rebuildLexiconRegex();
+    saveCustomLexicon();
+    reanalyzeAndRender();
+  }
+});
+
+$('resetLexiconBtn').addEventListener('click', () => {
+  aiLexiconItems = [];
+  posLexicon = { ...DEFAULT_POS_LEXICON };
+  negLexicon = { ...DEFAULT_NEG_LEXICON };
+  rebuildLexiconRegex();
+  saveCustomLexicon();
+  setAiStatus('已重設為預設加權詞庫。', 'info');
+  reanalyzeAndRender();
+});
+
+// 深淺色主題切換（預設跟隨系統）
+function initTheme() {
+  const saved = localStorage.getItem('cnhkTheme');
+  const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  if (saved === 'dark' || (!saved && preferDark)) {
+    document.documentElement.classList.add('dark');
+  }
+}
+$('themeBtn').addEventListener('click', () => {
+  const isDark = document.documentElement.classList.toggle('dark');
+  try { localStorage.setItem('cnhkTheme', isDark ? 'dark' : 'light'); } catch (e) {}
+  renderAll();
+});
+
+// 初始化啟動
+initTheme();
+state.news = FALLBACK_NEWS.map(n => ({ ...n, ...analyzeHeadline(n.t) }));
+renderLexiconPanel();
+renderAll();
+refreshAllData();
+setInterval(refreshAllData, 300000); // 每 5 分鐘自動更新
+</script>
+</body>
+</html>
